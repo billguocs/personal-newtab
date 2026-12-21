@@ -3,7 +3,7 @@
     <div class="weather-art" aria-hidden="true"><WeatherScene :code="weather?.weatherCode" /></div>
     <div v-if="loading" class="weather-loading" role="status"><div class="spinner"></div><span>更新天气中</span></div>
     <button v-else-if="weather" class="weather-content" :aria-label="shortLocationName + '，' + weatherInfo.description + '，' + weather.temperature + '摄氏度。点击设置位置'" @click="showSettings = true">
-      <span class="weather-city"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M15.5 8c0 4-5.5 8.5-5.5 8.5S4.5 12 4.5 8a5.5 5.5 0 1 1 11 0Z" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="8" r="1.7" stroke="currentColor" stroke-width="1.4"/></svg><span :title="fullLocationName">{{ shortLocationName }}</span><span class="city-edit" aria-hidden="true">↗</span></span>
+      <span class="weather-city"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M15.5 8c0 4-5.5 8.5-5.5 8.5S4.5 12 4.5 8a5.5 5.5 0 1 1 11 0Z" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="8" r="1.7" stroke="currentColor" stroke-width="1.4"/></svg><span v-if="selectedLocation?.name === '当前位置' || selectedLocation?.automatic" class="mr-auto shrink-0">当前位置</span><span class="place" :title="fullLocationName">{{ shortLocationName }}</span><span class="city-edit" aria-hidden="true">↗</span></span>
       <span class="weather-main"><WeatherGlyph :code="weather.weatherCode" class="weather-icon" /><span class="weather-info"><span class="temperature">{{ weather.temperature }}<small>°C</small></span><span class="weather-condition">{{ weatherInfo.description }}</span></span></span>
       <span class="weather-details"><span>湿度 {{ weather.humidity }}%</span><span>风速 {{ weather.windSpeed }} km/h</span></span>
       <span v-if="weather.forecast?.length" class="forecast-compact">
@@ -58,7 +58,7 @@
         </div>
         
         <div v-if="selectedLocation" class="current-location">
-          <div class="location-label">当前位置：</div>
+          <div class="location-label">当前位置</div>
           <div class="location-value">{{ fullLocationName }}</div>
           <button class="refresh-btn" @click="refreshWeather">刷新天气</button>
         </div>
@@ -97,6 +97,7 @@ const fullLocationName = computed(() => {
     return weather.value?.location || ''
   }
   const parts = []
+  if (selectedLocation.value.name === '当前位置') return shortLocationName.value
   if (selectedLocation.value.name) parts.push(selectedLocation.value.name)
   if (selectedLocation.value.region) parts.push(selectedLocation.value.region)
   if (selectedLocation.value.country) parts.push(selectedLocation.value.country)
@@ -105,6 +106,7 @@ const fullLocationName = computed(() => {
 
 // 简短地区名（只显示城市）
 const shortLocationName = computed(() => {
+  if (selectedLocation.value?.name === '当前位置') return weather.value?.location || '当前位置'
   if (selectedLocation.value?.name) {
     return selectedLocation.value.name
   }
@@ -125,11 +127,38 @@ function formatShortDate(dateStr: string) {
   return '周' + weekdays[date.getDay()]
 }
 
+async function resolvePlace(location: LocationData) {
+  if (location.name !== '当前位置') return
+  location.automatic = true
+  const lat = location.latitude.toFixed(2)
+  const lon = location.longitude.toFixed(2)
+  try {
+    const response = await fetch(
+      'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + lat + '&longitude=' + lon + '&localityLanguage=zh',
+      { signal: AbortSignal.timeout(4500) }
+    )
+    if (!response.ok) return
+    const data = await response.json()
+    const name = [...new Set([data.city, data.locality].filter(Boolean))].join(' · ')
+    if (name) location.name = name
+  } catch {
+    // 解析失败时显示坐标，仍可查看天气。
+  }
+}
+
 async function loadSavedLocation() {
   const saved = await storage.getCachedData<{ location: LocationData; weather: WeatherData }>('weatherLocation')
   if (saved) {
     selectedLocation.value = saved.location
     weather.value = saved.weather
+    if (saved.location.name === '当前位置') {
+      const location = { ...saved.location }
+      await resolvePlace(location)
+      if (location.name !== '当前位置' && selectedLocation.value?.name === '当前位置') {
+        selectedLocation.value = location
+        await storage.setCachedData('weatherLocation', { location, weather: saved.weather })
+      }
+    }
   }
 }
 
@@ -165,7 +194,7 @@ async function selectCity(city: LocationData) {
 async function updateWeather(location: LocationData) {
   loading.value = true
   try {
-    const weatherData = await getWeatherByLocation(location.latitude, location.longitude)
+    const [weatherData] = await Promise.all([getWeatherByLocation(location.latitude, location.longitude), resolvePlace(location)])
     if (weatherData) {
       weather.value = weatherData
       selectedLocation.value = location
@@ -200,7 +229,7 @@ onMounted(async () => {
 .weather-content { display: flex; flex: 0 0 auto; flex-direction: column; gap: 7px; width: 100%; text-align: left; border-radius: 10px; background: transparent; color: inherit; }
 .weather-city { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--clock-muted, var(--text-secondary)); min-width: 0; width: 100%; }
 .weather-city svg { width: 13px; height: 13px; flex-shrink: 0; }
-.weather-city > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weather-city > .place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .city-edit { margin-left: auto; opacity: .5; }
 .weather-content:hover .city-edit, .weather-content:focus-visible .city-edit { opacity: 1; }
 .weather-main { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -335,6 +364,7 @@ onMounted(async () => {
 }
 
 .current-location {
+  display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: baseline;
   @apply mt-4 pt-4;
   border-top: 1px solid var(--border-color);
 }
@@ -345,6 +375,7 @@ onMounted(async () => {
 }
 
 .location-value {
+  text-align: right;
   @apply font-medium mb-2;
   color: var(--text-primary);
 }

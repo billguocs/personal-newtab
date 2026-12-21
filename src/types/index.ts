@@ -1,6 +1,6 @@
 export interface Widget {
   id: string
-  type: 'search' | 'github' | 'zhihu' | 'v2ex' | 'navigation' | 'poetry' | 'clock' | 'weather' | 'xueqiu'
+  type: 'search' | 'github' | 'zhihu' | 'v2ex' | 'navigation' | 'poetry' | 'clock' | 'weather' | 'xueqiu' | 'watchlist'
   title: string
   x: number
   y: number
@@ -31,6 +31,7 @@ export interface WeatherData {
 }
 
 export interface LocationData {
+  automatic?: boolean
   name: string
   region: string
   country: string

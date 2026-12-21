@@ -6,10 +6,7 @@
       <div class="book-paper"></div>
     </div>
     <div class="book-binding" aria-hidden="true">
-      <svg v-for="i in 4" :key="i" viewBox="0 0 28 28" fill="none">
-        <circle cx="22" cy="5" r="2.2" fill="#132b3b" /><circle cx="22" cy="23" r="2.2" fill="#132b3b" />
-        <path d="M22 5H4v18h18M4 5l18 18M4 23 22 5" stroke="#d6c6a5" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
+      <i v-for="hole in 4" :key="hole"></i>
     </div>
     <div class="book-sheet">
       <header class="book-heading"><span>一日一诗</span><span aria-hidden="true">拾 · 光</span></header>
@@ -44,7 +41,9 @@ onMounted(() => poetryStore.loadPoetry())
 .book-cover { position: absolute; inset: 2px 5px 5px 0; z-index: -3; border-radius: 3px 6px 6px 3px; background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(255,255,255,.025) 3px 4px), linear-gradient(110deg, #193649, #2c4656); box-shadow: 0 8px 18px rgba(17,32,39,.22); opacity: 1; }
 .book-pages { position: absolute; inset: 12px 9px 10px 26px; z-index: -2; background: repeating-linear-gradient(0deg, #e4dac0 0 1px, #c7b996 1px 2px, #f3ead5 2px 4px); border-radius: 1px 3px 3px 1px; box-shadow: 2px 2px 0 #cdc0a0, 3px 4px 0 #f0e6ce; opacity: 1; }
 .book-binding { position: absolute; left: 0; top: 17px; bottom: 19px; width: 29px; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
-.book-binding svg { width: 28px; height: 28px; flex-shrink: 0; }
+.book-binding::before { content: ''; position: absolute; left: 18px; inset-block: -14px; width: 2px; background: linear-gradient(90deg, #bda67c, #fff2cb); box-shadow: 1px 0 2px #132533; }
+.book-binding i { position: relative; width: 20px; height: 2px; background: linear-gradient(#fff2cb, #bda67c); box-shadow: 0 1px 2px #132533; }
+.book-binding i::after { content: ''; position: absolute; right: -1px; top: -1px; width: 4px; height: 4px; border-radius: 50%; background: #eddbaf; box-shadow: 0 0 0 1px #102432; }
 .book-sheet { position: relative; isolation: isolate; height: 100%; padding: 10px 12px 8px; display: flex; flex-direction: column; min-width: 0; }
 .book-paper { position: absolute; inset: 10px 12px 14px 32px; z-index: -1; background: repeating-linear-gradient(97deg, transparent 0 7px, rgba(124,99,58,.035) 7px 8px, transparent 8px 13px), radial-gradient(ellipse at 20% 10%, #fbf5e5, #e9ddbf); border: 1px solid #d6c7a5; opacity: 1; }
 .book-heading { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid rgba(126,98,55,.3); padding-bottom: 7px; color: #8d7855; font-size: 10px; letter-spacing: 3px; flex-shrink: 0; }

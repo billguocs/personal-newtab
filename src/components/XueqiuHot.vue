@@ -108,7 +108,7 @@
           <button
             class="follow-btn"
             :class="{ followed: isFollowed(stock.symbol) }"
-            @click="toggleFollow(stock.symbol)"
+            :disabled="list.pending" @click="toggleFollow(stock.symbol)"
             :title="isFollowed(stock.symbol) ? '取消关注' : '关注'"
           >
             {{ isFollowed(stock.symbol) ? '★' : '☆' }}
@@ -117,45 +117,15 @@
       </div>
     </div>
 
-    <!-- 自选股折叠面板 -->
-    <div class="watchlist-section">
-      <button
-        class="watchlist-toggle"
-        @click="showWatchlist = !showWatchlist"
-      >
-        <span class="watchlist-label">★ 自选股 ({{ watchlist.length }})</span>
-        <span :class="['watchlist-arrow', { open: showWatchlist }]">▼</span>
-      </button>
-      <div v-if="showWatchlist" class="watchlist-content">
-        <div v-if="watchlist.length === 0" class="watchlist-empty">
-          关注你感兴趣的股票
-        </div>
-        <div
-          v-for="quote in displayedWatchlistQuotes"
-          :key="quote.symbol"
-          class="watchlist-item"
-        >
-          <span class="wl-name">{{ quote.name }}</span>
-          <button class="follow-btn followed" @click="toggleFollow(quote.symbol)" title="取消关注">★</button>
-          <span class="wl-price">{{ formatPrice(quote.current) }}</span>
-          <span :class="['wl-change', isRise(quote.percent) ? 'rise' : 'fall']">
-            {{ formatPercent(quote.percent) }}
-          </span>
-        </div>
-        <div v-if="watchlistError" class="watchlist-empty" role="status">{{ watchlistError }}</div>
-        <div v-if="watchlistLoading" class="watchlist-loading">
-          <div class="mini-spinner"></div>
-        </div>
-      </div>
-    </div>
+    <p v-if="list.error" role="alert">{{ list.error }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useHotListStore } from '@/stores/hotlist'
-import { getWatchlist, saveWatchlist, fetchRealtimeQuotes } from '@/api/xueqiu'
-import type { XueqiuMarket, XueqiuStockRealtime } from '@/types'
+import { useWatchlistStore } from '@/stores/watchlist'
+import type { XueqiuMarket } from '@/types'
 
 const hotlistStore = useHotListStore()
 const widgetRef = ref<HTMLElement>()
@@ -173,20 +143,9 @@ const tabs = [
 const currentStocks = computed(() => hotlistStore.xueqiuStocks[activeTab.value])
 const errorMessage = computed(() => hotlistStore.error.xueqiu)
 
-// 自选股
-const watchlist = ref<string[]>([])
-const watchlistQuotes = ref<XueqiuStockRealtime[]>([])
-const showWatchlist = ref(false)
-const watchlistLoading = ref(false)
-const watchlistError = ref('')
-// 始终保留自选股行，即使部分行情缺失也可查看代码或取消关注。
-const displayedWatchlistQuotes = computed(() => watchlist.value.map(symbol =>
-  watchlistQuotes.value.find(quote => quote.symbol === symbol) || {
-    symbol, name: symbol, current: undefined, percent: undefined
-  }
-))
-let quoteRequestId = 0
-let quoteTimer: ReturnType<typeof setInterval> | null = null
+const list = useWatchlistStore()
+const isFollowed = (symbol: string) => list.symbols.includes(symbol)
+const toggleFollow = list.toggle
 
 function handleIconError(e: Event) {
   const img = e.target as HTMLImageElement
@@ -202,8 +161,8 @@ async function loadIfVisible() {
 
 let observer: IntersectionObserver | null = null
 
-onMounted(async () => {
-  watchlist.value = await getWatchlist()
+onMounted(() => {
+
 
   if (widgetRef.value) {
     observer = new IntersectionObserver(
@@ -220,7 +179,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   observer?.disconnect()
-  stopQuoteRefresh()
+
 })
 
 async function switchTab(market: XueqiuMarket) {
@@ -233,72 +192,7 @@ async function switchTab(market: XueqiuMarket) {
 async function refresh() {
   // Cookie 由 api 层访问雪球首页自动获取，无需用户配置
   await hotlistStore.loadXueqiuHot(activeTab.value, true)
-  if (watchlist.value.length > 0) {
-    refreshWatchlistQuotes()
-  }
 }
-
-// 自选股管理
-function isFollowed(symbol: string): boolean {
-  return watchlist.value.includes(symbol)
-}
-
-async function toggleFollow(symbol: string) {
-  if (isFollowed(symbol)) {
-    watchlist.value = watchlist.value.filter(s => s !== symbol)
-  } else {
-    watchlist.value.push(symbol)
-  }
-  await saveWatchlist(watchlist.value)
-
-}
-
-async function refreshWatchlistQuotes() {
-  const requestId = ++quoteRequestId
-  const symbols = [...watchlist.value]
-  if (symbols.length === 0) return
-  watchlistLoading.value = true
-  watchlistError.value = ''
-  try {
-    const quotes = await fetchRealtimeQuotes(symbols)
-    if (requestId !== quoteRequestId) return
-    watchlistQuotes.value = quotes.filter(quote => watchlist.value.includes(quote.symbol))
-    if (watchlistQuotes.value.length < symbols.length) {
-      watchlistError.value = '部分行情暂不可用，请稍后刷新'
-    }
-  } catch {
-    if (requestId === quoteRequestId) watchlistError.value = '行情加载失败，请稍后刷新'
-  } finally {
-    if (requestId === quoteRequestId) watchlistLoading.value = false
-  }
-}
-
-function startQuoteRefresh() {
-  stopQuoteRefresh()
-  if (watchlist.value.length === 0) return
-  refreshWatchlistQuotes()
-  quoteTimer = setInterval(refreshWatchlistQuotes, 60000)
-}
-
-function stopQuoteRefresh() {
-  ++quoteRequestId
-  watchlistLoading.value = false
-  if (quoteTimer) {
-    clearInterval(quoteTimer)
-    quoteTimer = null
-  }
-}
-
-// 同时监听面板和自选股变化，覆盖展开空面板后新增第一只股票的情况。
-watch([showWatchlist, () => watchlist.value.join(',')], ([open]) => {
-  watchlistQuotes.value = watchlistQuotes.value.filter(quote => watchlist.value.includes(quote.symbol))
-  watchlistError.value = ''
-  if (open && watchlist.value.length > 0) {
-    startQuoteRefresh()
-  } else {
-    stopQuoteRefresh()
-  }
-})
 
 // 雪球接口对停牌/无行情标的会返回 null，这里统一做防御性格式化，
 // 避免模板渲染抛异常导致整个组件白屏。
@@ -521,71 +415,4 @@ function isRise(percent?: number | null): boolean {
   color: #eab308;
 }
 
-/* 自选股面板 */
-.watchlist-section {
-  @apply border-t;
-  border-color: var(--border-color);
-  flex-shrink: 0;
-}
-
-.watchlist-toggle {
-  @apply w-full flex items-center justify-between px-4 py-3 transition-all duration-200;
-  color: var(--text-primary);
-  background: var(--bg-secondary);
-}
-
-.watchlist-toggle:hover {
-  background: var(--bg-secondary);
-  opacity: 0.8;
-}
-
-.watchlist-label {
-  @apply font-medium text-sm;
-}
-
-.watchlist-arrow {
-  @apply text-xs transition-transform duration-200;
-  color: var(--text-secondary);
-}
-
-.watchlist-arrow.open {
-  transform: rotate(180deg);
-}
-
-.watchlist-content {
-  @apply px-4 py-3 space-y-2 max-h-32 overflow-y-auto;
-}
-
-.watchlist-empty {
-  @apply text-xs text-center py-2;
-  color: var(--text-secondary);
-}
-
-.watchlist-item {
-  @apply flex items-center gap-3 text-sm;
-}
-
-.wl-name {
-  @apply flex-1 min-w-0 truncate;
-  color: var(--text-primary);
-}
-
-.wl-price {
-  @apply w-20 text-right;
-  color: var(--text-primary);
-}
-
-.wl-change {
-  @apply w-20 text-right font-medium;
-}
-
-.watchlist-loading {
-  @apply flex justify-center py-2;
-}
-
-.mini-spinner {
-  @apply w-4 h-4 border-2 border-t-transparent rounded-full animate-spin;
-  border-color: var(--accent-color);
-  border-top-color: transparent;
-}
 </style>

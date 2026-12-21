@@ -3,7 +3,6 @@ import { ref, computed, onScopeDispose } from 'vue'
 import type { Settings, BingImage } from '@/types'
 import { storage } from '@/utils/storage'
 import { getWallpaper } from '@/api/bing'
-import { useThemeStore } from './theme'
 
 export const useSettingsStore = defineStore('settings', () => {
   const settings = ref<Settings>({
@@ -33,30 +32,23 @@ export const useSettingsStore = defineStore('settings', () => {
     const saved = await storage.getSettings()
     settings.value = { ...settings.value, ...saved }
     
-    if (settings.value.wallpaperType === 'bing') {
-      await loadBingWallpaper()
-    }
-    
-    customWallpaperData.value = await storage.getWallpaper()
+    await loadWallpaper(settings.value.wallpaperType)
     checkDarkMode()
   }
 
+  async function loadWallpaper(type: 'custom' | 'bing') {
+    if (type === 'bing') {
+      customWallpaperData.value = null
+      await loadBingWallpaper()
+    } else {
+      const data = await storage.getWallpaper()
+      if (settings.value.wallpaperType === 'custom') customWallpaperData.value = data
+    }
+  }
+
   async function loadBingWallpaper() {
-    const cached = await storage.getCachedData<BingImage>('bingWallpaper')
-    if (cached) {
-      bingWallpaper.value = cached
-      // 自动提取主题
-      const themeStore = useThemeStore()
-      await themeStore.extractFromWallpaper(cached.url)
-      return
-    }
-    const wallpaper = await getWallpaper()
-    if (wallpaper) {
-      bingWallpaper.value = wallpaper
-      // 自动提取主题
-      const themeStore = useThemeStore()
-      await themeStore.extractFromWallpaper(wallpaper.url)
-    }
+    const wallpaper = await storage.getCachedData<BingImage>('bingWallpaper') ?? await getWallpaper()
+    if (wallpaper) bingWallpaper.value = wallpaper
   }
 
   async function saveSettings() {
@@ -67,9 +59,7 @@ export const useSettingsStore = defineStore('settings', () => {
     settings.value.wallpaperType = type
     await saveSettings()
     
-    if (type === 'bing') {
-      await loadBingWallpaper()
-    }
+    await loadWallpaper(type)
   }
 
   async function setCustomWallpaper(dataUrl: string) {
@@ -77,9 +67,6 @@ export const useSettingsStore = defineStore('settings', () => {
     await storage.setWallpaper(dataUrl)
     settings.value.wallpaperType = 'custom'
     await saveSettings()
-    // 自动提取主题
-    const themeStore = useThemeStore()
-    await themeStore.extractFromWallpaper(dataUrl)
   }
 
   function setSearchEngine(engine: string) {

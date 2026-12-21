@@ -6,7 +6,7 @@ export type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 export const MIN_SIZE: Record<Widget['type'], { w: number; h: number }> = {
   search: { w: 4, h: 3 }, navigation: { w: 3, h: 2 }, poetry: { w: 2, h: 3 },
   clock: { w: 3, h: 3 }, weather: { w: 3, h: 3 }, github: { w: 3, h: 4 }, zhihu: { w: 3, h: 4 },
-  v2ex: { w: 3, h: 4 }, xueqiu: { w: 5, h: 4 }
+  v2ex: { w: 3, h: 4 }, watchlist: { w: 3, h: 4 }, xueqiu: { w: 5, h: 4 }
 }
 export function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value))

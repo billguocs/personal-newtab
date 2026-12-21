@@ -30,9 +30,21 @@ const greeting = computed(() => {
   const hour = now.value.getHours()
   return hour < 5 ? '夜深了，早点休息' : hour < 11 ? '早安，新的一天' : hour < 14 ? '午间好，稍作休息' : hour < 18 ? '午后好，慢慢来' : '晚上好，放松一下'
 })
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => { timer = setInterval(() => { now.value = new Date() }, 1000) })
-onBeforeUnmount(() => { if (timer) clearInterval(timer) })
+let timer: ReturnType<typeof setTimeout> | undefined
+function syncClock() {
+  clearTimeout(timer)
+  if (document.hidden) return
+  now.value = new Date()
+  timer = setTimeout(syncClock, 60000 - now.value.getTime() % 60000)
+}
+onMounted(() => {
+  document.addEventListener('visibilitychange', syncClock)
+  syncClock()
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', syncClock)
+  clearTimeout(timer)
+})
 </script>
 <style scoped>
 .clock-widget { --clock-ink: #1e3b58; --clock-muted: #7188a1; --clock-accent: #467dd2; position: relative; isolation: isolate; width: 100%; height: 100%; min-height: var(--standalone-min-height, 0px); padding: 20px 26px; border-radius: 24px; color: var(--clock-ink); display: flex; flex-direction: column; overflow: hidden; backdrop-filter: blur(var(--widget-blur, 24px)); box-shadow: 0 10px 30px rgba(26,53,84,.1); }

@@ -1,5 +1,3 @@
-import { Vibrant } from 'node-vibrant/browser'
-
 export interface Theme {
   id: string
   name: string
@@ -150,6 +148,7 @@ function createThemeFromColor(
 // 提取图片主题
 export async function extractThemes(imageUrl: string): Promise<Theme[]> {
   try {
+    const { Vibrant } = await import('node-vibrant/browser')
     const vibrant = Vibrant.from(imageUrl)
 
     const palette = await vibrant.getPalette()

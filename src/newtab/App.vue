@@ -129,7 +129,6 @@
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
 import { useLayoutStore } from '@/stores/layout'
-import { useHotListStore } from '@/stores/hotlist'
 import Wallpaper from '@/components/Wallpaper.vue'
 import GridLayout from '@/components/GridLayout.vue'
 import SettingButton from '@/components/SettingButton.vue'
@@ -143,7 +142,6 @@ import { subscribeStorage } from '@/utils/storageChanges'
 
 const settingsStore = useSettingsStore()
 const layoutStore = useLayoutStore()
-const hotlistStore = useHotListStore()
 const themeStore = useThemeStore()
 
 const isLoaded = ref(false)
@@ -209,18 +207,17 @@ onMounted(async () => {
   // 先加载布局，确保 GridLayout 组件能正确渲染
   await Promise.all([layoutStore.loadLayout(), themeStore.loadTheme()])
   await settingsStore.loadSettings()
-  void hotlistStore.loadAll()
   isLoaded.value = true
+})
 
-  // 如果有当前壁纸，自动提取主题
-  if (settingsStore.currentWallpaper) {
-    themeStore.extractFromWallpaper(settingsStore.currentWallpaper)
-  }
-
-  // 调试信息
-  console.log('布局加载完成:', layoutStore.layout)
-  console.log('可见组件数:', layoutStore.visibleWidgets.length)
-  console.log('组件列表:', layoutStore.visibleWidgets)
+// 只有查看主题候选时才解码壁纸取色，同一张壁纸只处理一次。
+let paletteReady = false
+watch(() => settingsStore.currentWallpaper, () => { paletteReady = false })
+watch([showThemeSelector, () => settingsStore.currentWallpaper], async ([open, url]) => {
+  if (!open || !url || paletteReady) return
+  paletteReady = true
+  const themes = await themeStore.extractFromWallpaper(url)
+  if (!themes.length && settingsStore.currentWallpaper === url) paletteReady = false
 })
 </script>
 

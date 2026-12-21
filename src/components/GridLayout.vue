@@ -30,6 +30,7 @@ const components = {
   poetry: defineAsyncComponent(() => import('./Poetry.vue')),
   clock: defineAsyncComponent(() => import('./Clock.vue')),
   weather: defineAsyncComponent(() => import('./WeatherWidget.vue')),
+  watchlist: defineAsyncComponent(() => import('./Watchlist.vue')),
   xueqiu: defineAsyncComponent(() => import('./XueqiuHot.vue'))
 }
 const store = useLayoutStore()
@@ -61,7 +62,7 @@ function itemStyle(widget: Widget): CSSProperties {
 @media (max-width: 900px) {
   .grid-layout:not(.editing-grid) { --standalone-min-height: 230px; display: flex; flex-direction: column; padding: 20px 16px 100px; }
   .grid-layout:not(.editing-grid) :deep(.grid-item) { height: auto !important; }
-  .grid-layout:not(.editing-grid) :deep(.grid-item:is([data-type="github"], [data-type="zhihu"], [data-type="v2ex"], [data-type="xueqiu"])) { height: 420px !important; }
+  .grid-layout:not(.editing-grid) :deep(.grid-item:is([data-type="github"], [data-type="zhihu"], [data-type="v2ex"], [data-type="xueqiu"], [data-type="watchlist"])) { height: 420px !important; }
   .grid-layout:not(.editing-grid) :deep([data-type="poetry"]) { height: 180px !important; }
   .grid-layout:not(.editing-grid) :deep(.grid-item:is([data-type="clock"], [data-type="weather"])) { min-height: 230px; }
   .layout-viewport.is-editing { overflow-x: auto; }
