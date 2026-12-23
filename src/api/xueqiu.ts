@@ -251,15 +251,25 @@ function normalizeWatchlist(value: unknown): string[] {
 }
 
 export async function getWatchlist(): Promise<string[]> {
-  try {
-    const result = await chrome.storage.local.get(WATCHLIST_KEY)
-    return normalizeWatchlist(result[WATCHLIST_KEY])
-  } catch {
-    return []
-  }
+  const synced = await chrome.storage.sync.get(WATCHLIST_KEY)
+  if (WATCHLIST_KEY in synced) return normalizeWatchlist(synced[WATCHLIST_KEY])
+
+  const local = await chrome.storage.local.get(WATCHLIST_KEY)
+  const list = normalizeWatchlist(local[WATCHLIST_KEY])
+  if (list.length) await saveWatchlist(list)
+  return list
 }
 
 export async function saveWatchlist(symbols: string[]): Promise<void> {
-  // 生成普通数组，避免直接把 Vue 响应式 Proxy 传给 Chrome Storage。
-  await chrome.storage.local.set({ [WATCHLIST_KEY]: normalizeWatchlist(symbols) })
+  await chrome.storage.sync.set({ [WATCHLIST_KEY]: normalizeWatchlist(symbols) })
+}
+
+export function observeWatchlist(apply: (symbols: string[]) => void) {
+  const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    if (area === 'sync' && WATCHLIST_KEY in changes) {
+      apply(normalizeWatchlist(changes[WATCHLIST_KEY].newValue))
+    }
+  }
+  chrome.storage.onChanged.addListener(listener)
+  return () => chrome.storage.onChanged.removeListener(listener)
 }

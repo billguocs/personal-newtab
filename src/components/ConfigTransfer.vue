@@ -2,9 +2,9 @@
   <ModalDialog title="配置备份与同步" @close="!busy && emit('close')">
     <section class="config-transfer">
       <header><h2>配置备份与同步</h2><button :disabled="busy" aria-label="关闭" @click="emit('close')">✕</button></header>
-      <p>在不同机器使用同一 Google 账号并开启 Chrome 同步，即可同步布局、导航、主题和基础设置。</p>
+      <p>在不同机器使用同一 Google 账号并开启 Chrome 同步，即可同步布局、导航、主题、基础设置和雪球自选股（含排序）。</p>
       <p class="extension-id">扩展 ID：<code>{{ extensionId }}</code></p>
-      <p>备份还包含本机壁纸和雪球自选股，可用于迁移旧版配置。天气位置需在新机器重新设置。</p>
+      <p>备份还包含本机壁纸，可用于迁移旧版配置。天气位置需在新机器重新设置。</p>
       <div class="actions"><button :disabled="busy" @click="exportBackup">导出配置</button><label :class="{ disabled: busy }">选择备份文件<input type="file" accept=".json,application/json" :disabled="busy" @change="selectBackup" /></label></div>
       <div v-if="pending" class="import-preview"><p>待导入：{{ Object.keys(pending.sync).length }} 项同步配置、{{ Object.keys(pending.local).length }} 项本机配置。</p><p>确认后覆盖对应配置，并先下载一份当前配置备份。</p><button :disabled="busy" @click="restore">{{ busy ? '恢复中…' : '导入并覆盖配置' }}</button></div>
       <p v-if="message" role="status" :class="{ error: hasError }">{{ message }}</p>

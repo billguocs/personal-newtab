@@ -434,7 +434,7 @@ test('旧配置备份兼容数字键数组，白名单排除令牌，拒绝无�
   const parsed = backup.parseConfigBackup(value)
   assert.equal(Array.isArray(parsed.sync.layout.widgets), true)
   assert.equal(parsed.sync.navigationLinks[0].url, 'https://example.com/')
-  assert.deepEqual(parsed.local.xueqiuWatchlist, ['SH600000'])
+  assert.deepEqual(parsed.sync.xueqiuWatchlist, ['SH600000'])
   assert.equal(parsed.sync.token, undefined)
   assert.equal(parsed.local.xueqiuCookie, undefined)
   const invalid = clone(value)
@@ -468,7 +468,7 @@ test('导入前校验且失败回滚，空导航和独立不透明度可恢复',
     await backup.importConfigBackup(imported)
     assert.deepEqual(data.sync.navigationLinks, [])
     assert.equal(data.sync.layout.widgetOpacities.poetry, 0.1)
-    assert.deepEqual(data.local.xueqiuWatchlist, ['SH600000'])
+    assert.deepEqual(data.sync.xueqiuWatchlist, ['SH600000'])
   } finally { global.chrome = previous }
 })
 
@@ -503,4 +503,35 @@ test('主题首次加载不写默认值，远端主题更新不打断当前预�
     store.cancelPreview()
     assert.equal(store.activeTheme.id, 'quiet-light')
   } finally { global.chrome = previousChrome; global.window = previousWindow }
+})
+
+test('自选股迁移、排序同步、远端清空和监听释放', async () => {
+  const previous = global.chrome
+  const data = {}
+  let listener
+  global.chrome = { storage: {
+    local: { get: async () => ({ xueqiuWatchlist: { 0: ' A ', 1: 'B' } }) },
+    sync: { get: async () => data, set: async values => Object.assign(data, values) },
+    onChanged: {
+      addListener(fn) { listener = fn },
+      removeListener(fn) { if (listener === fn) listener = null }
+    }
+  } }
+  try {
+    setActivePinia(createPinia())
+    const loadModule = loader({ '@/utils/storage': { storage: {} } })
+    const store = loadModule('src/stores/watchlist.ts').useWatchlistStore()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(data.xueqiuWatchlist, ['A', 'B'])
+    await store.reorder(['B', 'A'])
+    assert.deepEqual(data.xueqiuWatchlist, ['B', 'A'])
+    listener({ xueqiuWatchlist: { newValue: ['C', 'B'] } }, 'sync')
+    assert.deepEqual(store.symbols, ['C', 'B'])
+    data.xueqiuWatchlist = []
+    listener({ xueqiuWatchlist: { newValue: [] } }, 'sync')
+    assert.deepEqual(store.symbols, [])
+    assert.deepEqual(await loadModule('src/api/xueqiu.ts').getWatchlist(), [])
+    store.$dispose()
+    assert.equal(listener, null)
+  } finally { global.chrome = previous }
 })

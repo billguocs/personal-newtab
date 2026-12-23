@@ -1,7 +1,7 @@
 import { normalizeLayout } from './layoutGeometry'
 
-export const SYNC_CONFIG_KEYS = ['layout', 'settings', 'navigationLinks', 'currentTheme', 'extractedThemes', 'appearanceVersion']
-export const LOCAL_CONFIG_KEYS = ['customWallpaper', 'xueqiuWatchlist']
+export const SYNC_CONFIG_KEYS = ['layout', 'settings', 'navigationLinks', 'currentTheme', 'extractedThemes', 'appearanceVersion', 'xueqiuWatchlist']
+export const LOCAL_CONFIG_KEYS = ['customWallpaper']
 type Data = Record<string, any>
 export interface ConfigBackup { app: 'personal-newtab'; version: 1; exportedAt?: string; sync: Data; local: Data }
 const object = (value: unknown): value is Data => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -19,6 +19,9 @@ export function parseConfigBackup(value: unknown): ConfigBackup {
   const sync: Data = {}, local: Data = {}
   for (const key of SYNC_CONFIG_KEYS) if (Object.prototype.hasOwnProperty.call(value.sync, key)) sync[key] = copy(value.sync[key])
   for (const key of LOCAL_CONFIG_KEYS) if (Object.prototype.hasOwnProperty.call(value.local, key)) local[key] = copy(value.local[key])
+  if (!('xueqiuWatchlist' in sync) && 'xueqiuWatchlist' in value.local) {
+    sync.xueqiuWatchlist = value.local.xueqiuWatchlist
+  }
   if (!Object.keys(sync).length && !Object.keys(local).length) throw new Error('备份中没有可恢复的配置')
   if ('layout' in sync) {
     if (!object(sync.layout) || !object(sync.layout.widgets) && !Array.isArray(sync.layout.widgets)) throw new Error('布局数据格式无效')
@@ -45,11 +48,11 @@ export function parseConfigBackup(value: unknown): ConfigBackup {
   if ('extractedThemes' in sync && (!Array.isArray(sync.extractedThemes) || !sync.extractedThemes.every(isValidTheme))) throw new Error('主题列表数据无效')
   if ('appearanceVersion' in sync && sync.appearanceVersion !== 2) delete sync.appearanceVersion
   if ('customWallpaper' in local && local.customWallpaper !== null && (typeof local.customWallpaper !== 'string' || !/^(https?:\/\/|data:image\/(png|jpe?g|webp|gif|avif|bmp);base64,)/i.test(local.customWallpaper))) throw new Error('壁纸格式无效')
-  if ('xueqiuWatchlist' in local) {
-    const list = local.xueqiuWatchlist
+  if ('xueqiuWatchlist' in sync) {
+    const list = sync.xueqiuWatchlist
     if (!object(list) && !Array.isArray(list)) throw new Error('自选股数据无效')
     if (!Object.values(list).every(item => typeof item === 'string')) throw new Error('自选股代码无效')
-    local.xueqiuWatchlist = [...new Set(Object.values(list).map(item => (item as string).trim()).filter(Boolean))]
+    sync.xueqiuWatchlist = [...new Set(Object.values(list).map(item => (item as string).trim()).filter(Boolean))]
   }
   assertSyncSize(sync)
   return { app: 'personal-newtab', version: 1, sync, local }
@@ -63,7 +66,9 @@ export function assertSyncSize(data: Data) {
 }
 
 export async function exportConfigBackup(): Promise<ConfigBackup> {
-  const [sync, local] = await Promise.all([chrome.storage.sync.get(SYNC_CONFIG_KEYS), chrome.storage.local.get(LOCAL_CONFIG_KEYS)])
+  const [sync, local] = await Promise.all([chrome.storage.sync.get(SYNC_CONFIG_KEYS), chrome.storage.local.get([...LOCAL_CONFIG_KEYS, 'xueqiuWatchlist'])])
+  // 组件隐藏时可能尚未迁移，备份保留旧列表。
+  if ('xueqiuWatchlist' in sync) delete local.xueqiuWatchlist
   return { app: 'personal-newtab', version: 1, exportedAt: new Date().toISOString(), sync, local }
 }
 

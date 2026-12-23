@@ -1,13 +1,25 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
-import { getWatchlist, saveWatchlist } from '@/api/xueqiu'
+import { onScopeDispose, ref } from 'vue'
+import { observeWatchlist, getWatchlist, saveWatchlist } from '@/api/xueqiu'
 
 export const useWatchlistStore = defineStore('watchlist', () => {
   const symbols = ref<string[]>([])
   const error = ref('')
   const pending = ref(true)
-  getWatchlist().then(list => {
+  let revision = 0
+  let loaded = false
+  onScopeDispose(observeWatchlist(list => {
+    revision++
+    loaded = true
     symbols.value = list
+    error.value = ''
+  }))
+  getWatchlist().then(list => {
+    if (!revision) symbols.value = list
+    loaded = true
+  }).catch(() => {
+    if (!loaded) error.value = '自选股读取或迁移失败，请重新打开新标签页重试'
+  }).finally(() => {
     pending.value = false
   })
 
@@ -27,12 +39,13 @@ export const useWatchlistStore = defineStore('watchlist', () => {
   }
 
   async function commit(next: string[]) {
-    if (pending.value) return false
+    if (!loaded || pending.value) return false
+    const before = revision
     pending.value = true
     error.value = ''
     try {
       await saveWatchlist(next)
-      symbols.value = next
+      if (revision === before) symbols.value = next
       return true
     } catch {
       error.value = '自选股保存失败，请重试'
