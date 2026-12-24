@@ -1,6 +1,6 @@
 export interface Widget {
   id: string
-  type: 'search' | 'github' | 'zhihu' | 'v2ex' | 'navigation' | 'poetry' | 'clock' | 'weather' | 'xueqiu' | 'watchlist'
+  type: 'search' | 'github' | 'zhihu' | 'v2ex' | 'navigation' | 'poetry' | 'clock' | 'weather' | 'xueqiu' | 'watchlist' | 'flash'
   title: string
   x: number
   y: number

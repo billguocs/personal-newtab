@@ -1,11 +1,12 @@
 <template>
   <div ref="element" class="weather-widget" :class="{ compact: width < 180 }">
     <div class="weather-art" aria-hidden="true"><WeatherScene :code="weather?.weatherCode" /></div>
-    <div v-if="loading" class="weather-loading" role="status"><div class="spinner"></div><span>更新天气中</span></div>
+    <div v-if="loading && !weather" class="weather-loading" role="status"><div class="spinner"></div><span>更新天气中</span></div>
     <button v-else-if="weather" class="weather-content" :aria-label="shortLocationName + '，' + weatherInfo.description + '，' + weather.temperature + '摄氏度。点击设置位置'" @click="showSettings = true">
       <span class="weather-city"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M15.5 8c0 4-5.5 8.5-5.5 8.5S4.5 12 4.5 8a5.5 5.5 0 1 1 11 0Z" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="8" r="1.7" stroke="currentColor" stroke-width="1.4"/></svg><span v-if="selectedLocation?.name === '当前位置' || selectedLocation?.automatic" class="mr-auto shrink-0">当前位置</span><span class="place" :title="fullLocationName">{{ shortLocationName }}</span><span class="city-edit" aria-hidden="true">↗</span></span>
       <span class="weather-main"><WeatherGlyph :code="weather.weatherCode" class="weather-icon" /><span class="weather-info"><span class="temperature">{{ weather.temperature }}<small>°C</small></span><span class="weather-condition">{{ weatherInfo.description }}</span></span></span>
-      <span class="weather-details"><span>湿度 {{ weather.humidity }}%</span><span>风速 {{ weather.windSpeed }} km/h</span></span>
+      <span v-if="stale" class="weather-details">更新失败，显示上次天气</span>
+      <span v-else class="weather-details"><span>湿度 {{ weather.humidity }}%</span><span>风速 {{ weather.windSpeed }} km/h</span></span>
       <span v-if="weather.forecast?.length" class="forecast-compact">
         <span v-for="day in weather.forecast.slice(0, 3)" :key="day.date" class="forecast-day">
           <span class="day-name">{{ formatShortDate(day.date) }}</span><WeatherGlyph :code="day.weatherCode" class="day-icon" />
@@ -14,7 +15,7 @@
       </span>
     </button>
     <button v-else class="weather-error" @click="showSettings = true">
-      <WeatherGlyph :code="2" class="empty-weather-icon" /><span class="empty-weather-title">天气，随你所在</span><span class="empty-weather-hint">选择城市，看看窗外的温度 <span aria-hidden="true">↗</span></span>
+      <WeatherGlyph :code="2" class="empty-weather-icon" /><span class="empty-weather-title">天气，随你所在</span><span class="empty-weather-hint">{{ notice || '选择城市，看看窗外的温度' }} <span aria-hidden="true">↗</span></span>
     </button>
 
     <!-- 设置面板 -->
@@ -26,7 +27,8 @@
       </div>
       
       <div class="settings-content">
-        <button class="location-btn" @click="getLocationWeather" :disabled="locationLoading">
+        <p v-if="notice" role="status">{{ notice }}</p>
+        <button class="location-btn" @click="getLocationWeather" :disabled="locationLoading || loading">
           <span v-if="locationLoading">定位中...</span>
           <span v-else>📍 自动获取当前位置</span>
         </button>
@@ -69,12 +71,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import ModalDialog from './ModalDialog.vue'
 import WeatherGlyph from './WeatherGlyph.vue'
 import WeatherScene from './WeatherScene.vue'
 import { useElementSize } from '@/composables/useElementSize'
-import { getCurrentLocation, searchLocation, getWeatherByLocation, getWeatherInfo } from '@/api/weather'
+import { readSavedWeather, WEATHER_TTL, getCurrentLocation, searchLocation, getWeatherByLocation, getWeatherInfo } from '@/api/weather'
 import type { LocationData, WeatherData } from '@/types'
 import { storage } from '@/utils/storage'
 
@@ -82,6 +84,10 @@ const element = ref<HTMLElement>()
 const { width } = useElementSize(element)
 const weather = ref<WeatherData | null>(null)
 const selectedLocation = ref<LocationData | null>(null)
+const notice = ref('')
+const stale = ref(false)
+let updatedAt = 0
+let revision = 0
 const loading = ref(false)
 const locationLoading = ref(false)
 const searchLoading = ref(false)
@@ -146,77 +152,100 @@ async function resolvePlace(location: LocationData) {
   }
 }
 
-async function loadSavedLocation() {
-  const saved = await storage.getCachedData<{ location: LocationData; weather: WeatherData }>('weatherLocation')
-  if (saved) {
-    selectedLocation.value = saved.location
-    weather.value = saved.weather
-    if (saved.location.name === '当前位置') {
-      const location = { ...saved.location }
-      await resolvePlace(location)
-      if (location.name !== '当前位置' && selectedLocation.value?.name === '当前位置') {
-        selectedLocation.value = location
-        await storage.setCachedData('weatherLocation', { location, weather: saved.weather })
-      }
-    }
-  }
-}
-
 async function getLocationWeather() {
+  const request = ++revision
+  notice.value = ''
   locationLoading.value = true
   try {
     const location = await getCurrentLocation()
-    if (location) {
-      await updateWeather(location)
-    }
+    if (request !== revision) return
+    if (location) await updateWeather(location)
+    else notice.value = '定位失败，请检查定位权限或手动搜索城市'
   } finally {
     locationLoading.value = false
   }
 }
 
 async function searchCity() {
-  if (!searchQuery.value.trim()) return
+  if (searchLoading.value || !searchQuery.value.trim()) return
+  notice.value = ''
+  searchResults.value = []
   
   searchLoading.value = true
   try {
     searchResults.value = await searchLocation(searchQuery.value.trim())
+    if (!searchResults.value.length) notice.value = '未找到城市，请换个名称试试'
+  } catch {
+    notice.value = '城市搜索失败，请检查网络后重试'
   } finally {
     searchLoading.value = false
   }
 }
 
 async function selectCity(city: LocationData) {
-  await updateWeather(city)
+  if (!await updateWeather(city)) return
   searchResults.value = []
   searchQuery.value = ''
 }
 
-async function updateWeather(location: LocationData) {
+async function updateWeather(place: LocationData, background = false) {
+  const request = ++revision
+  const location = { ...place }
   loading.value = true
+  if (!background) notice.value = ''
   try {
-    const [weatherData] = await Promise.all([getWeatherByLocation(location.latitude, location.longitude), resolvePlace(location)])
-    if (weatherData) {
-      weather.value = weatherData
-      selectedLocation.value = location
-      await storage.setCachedData('weatherLocation', { location, weather: weatherData })
-      showSettings.value = false
+    const [result] = await Promise.all([getWeatherByLocation(location.latitude, location.longitude), resolvePlace(location)])
+    if (request !== revision) return false
+    if (!result) {
+      if (background || place === selectedLocation.value) stale.value = true
+      notice.value = '天气请求失败，请稍后重试'
+      return false
     }
+    weather.value = result
+    selectedLocation.value = location
+    updatedAt = Date.now()
+    stale.value = false
+    if (!background) showSettings.value = false
+    if (notice.value === '天气请求失败，请稍后重试') notice.value = ''
+    await storage.setCachedData('weatherLocation', { location, weather: result }).catch(() => {
+      notice.value = '天气已更新，但位置保存失败'
+    })
+    return true
   } finally {
-    loading.value = false
+    if (request === revision) loading.value = false
   }
 }
 
 async function refreshWeather() {
-  if (selectedLocation.value) {
-    await updateWeather(selectedLocation.value)
-  }
+  if (selectedLocation.value) await updateWeather(selectedLocation.value)
 }
 
+function checkWeather() {
+  if (document.hidden || loading.value || locationLoading.value || !selectedLocation.value) return
+  if (Date.now() - updatedAt >= WEATHER_TTL) void updateWeather(selectedLocation.value, true)
+}
+
+let timer: number
 onMounted(async () => {
-  await loadSavedLocation()
-  if (!selectedLocation.value) {
-    getLocationWeather()
+  timer = window.setInterval(checkWeather, 60000)
+  document.addEventListener('visibilitychange', checkWeather)
+  window.addEventListener('online', checkWeather)
+  const saved = await readSavedWeather().catch(() => undefined)
+  if (revision) return
+  if (!saved) return getLocationWeather()
+  selectedLocation.value = saved.location
+  weather.value = saved.weather ?? null
+  updatedAt = saved.weather ? saved.timestamp : 0
+  if ((saved.location.automatic || saved.location.name === '当前位置') && Date.now() - updatedAt >= WEATHER_TTL) {
+    await getLocationWeather()
   }
+  checkWeather()
+})
+onUnmounted(() => {
+  revision++
+  window.clearInterval(timer)
+  document.removeEventListener('visibilitychange', checkWeather)
+  window.removeEventListener('online', checkWeather)
 })
 </script>
 

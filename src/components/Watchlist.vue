@@ -32,8 +32,8 @@
         @click="selectedMarket = market">{{ market }}</button>
     </div>
     <form class="flex gap-2 px-4 pt-3" @submit.prevent="add">
-      <input v-model="input" class="flex-1 min-w-0 bg-transparent border rounded px-2 py-1 text-sm" aria-label="股票名称或代码" placeholder="搜索股票名称或代码" maxlength="40" @keydown.esc="input = ''" @input="message = ''" />
-      <button :disabled="list.pending || !input.trim()">{{ isCode ? '添加' : '搜索' }}</button>
+      <input v-model="input" class="flex-1 min-w-0 bg-transparent border rounded px-2 py-1 text-sm" aria-label="股票、ETF 或场内基金的名称或代码" placeholder="搜索股票、ETF 或场内基金的名称或代码" maxlength="40" @keydown.esc="input = ''" @input="message = ''" />
+      <button :disabled="list.pending || !input.trim()">{{ inputSymbol ? '添加' : '搜索' }}</button>
     </form>
     <p v-if="message || list.error" class="px-4 text-sm" role="alert">{{ message || list.error }}</p>
     <div class="watchlist-content">
@@ -48,11 +48,11 @@
         </button>
       </div>
       <div v-if="!input.trim() && watchlist.length === 0" class="watchlist-empty">
-        输入股票名称或代码，或在雪球热榜点击星标
+        输入股票、ETF 或场内基金的名称或代码，或在雪球热榜点击星标
       </div>
       <div v-else-if="!input.trim() && !filteredSymbols.length" class="watchlist-empty">暂无{{ selectedMarket }}自选股</div>
       <div v-if="filteredSymbols.length" class="quote-header">
-        <span class="flex-1">股票</span>
+        <span class="flex-1">名称</span>
         <button v-if="sortDirection" @click="sortDirection = null">手动排序</button>
         <span class="w-14 text-right">现价</span>
         <button class="w-16 text-right" :class="{ sorted: sortDirection }"
@@ -88,7 +88,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
-import { searchStocks, type StockMatch } from '@/api/stockSearch'
+import { parseWatchlistCode, searchStocks, type StockMatch } from '@/api/stockSearch'
 import { useWatchlistStore } from '@/stores/watchlist'
 import { fetchRealtimeQuotes } from '@/api/xueqiu'
 import type { XueqiuStockRealtime } from '@/types'
@@ -132,7 +132,7 @@ watch([input, retry], ([value], _, onCleanup) => {
       const results = await searchStocks(query, controller.signal)
       if (controller.signal.aborted) return
       matches.value = results
-      if (!results.length) searchHint.value = '未找到匹配的股票'
+      if (!results.length) searchHint.value = '未找到匹配的股票或场内基金'
     } catch {
       if (active) searchHint.value = '搜索失败，可重试或直接输入代码添加'
     } finally {
@@ -148,27 +148,23 @@ watch([input, retry], ([value], _, onCleanup) => {
   })
 })
 
-const isCode = computed(() => /^(?:(?:SH|SZ|BJ)\d{6}|(?:HK)?\d{1,5}|[0234689]\d{5}|[A-Z]{1,6}(?:[.-][A-Z])?)$/i.test(input.value.trim()))
+const inputSymbol = computed(() => parseWatchlistCode(input.value))
 
 function add() {
-  if (!isCode.value) {
+  const symbol = inputSymbol.value
+  if (!symbol) {
     const exact = matches.value.filter(item => item.name === input.value.trim())
     if (exact.length === 1) return addSymbol(exact[0].symbol)
     if (!searching.value && !matches.value.length) retry.value++
     return
   }
-  let symbol = input.value.trim().toUpperCase()
-  if (/^[6]\d{5}$/.test(symbol)) symbol = 'SH' + symbol
-  else if (/^[023]\d{5}$/.test(symbol)) symbol = 'SZ' + symbol
-  else if (/^[489]\d{5}$/.test(symbol)) symbol = 'BJ' + symbol
-  else if (/^(HK)?\d{1,5}$/.test(symbol)) symbol = symbol.replace(/^HK/, '').padStart(5, '0')
   return addSymbol(symbol)
 }
 
 async function addSymbol(symbol: string) {
   message.value = ''
   if (watchlist.value.includes(symbol)) {
-    message.value = '该股票已在自选股中'
+    message.value = '该证券已在自选股中'
     return
   }
   if (await list.toggle(symbol)) {

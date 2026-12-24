@@ -535,3 +535,65 @@ test('自选股迁移、排序同步、远端清空和监听释放', async () =>
     assert.equal(listener, null)
   } finally { global.chrome = previous }
 })
+
+test('沪深 ETF 和 LOF 可直接添加，搜索排除同代码场外基金和债券', async t => {
+  const { parseWatchlistCode, searchStocks } = load('src/api/stockSearch.ts')
+  const expected = ['SH510300', 'SZ159915', 'SH501018', 'SZ161725']
+  const funds = expected.map(symbol => ({
+    Code: symbol.slice(2), Name: symbol, Classify: 'Fund', MktNum: symbol.startsWith('SH') ? '1' : '0'
+  }))
+  assert.deepEqual(funds.map(item => parseWatchlistCode(item.Code)), expected)
+  assert.equal(parseWatchlistCode(' sz159915 '), 'SZ159915')
+  assert.equal(parseWatchlistCode('123456'), undefined)
+  t.mock.method(global, 'fetch', async () => ({
+    ok: true,
+    json: async () => ({ QuotationCodeTable: { Status: 0, Data: [
+      ...funds,
+      { ...funds[1], Name: '场外', Classify: 'OTCFUND', MktNum: '150' },
+      { ...funds[2], Classify: 'Bond', MktNum: '0' }
+    ] } })
+  }))
+  const results = await searchStocks('基金', new AbortController().signal)
+  assert.deepEqual(results, expected.map(symbol => ({ symbol, name: symbol })))
+})
+
+test('旧布局在自定义组件下方追加快讯，再次加载保留位置', () => {
+  const { normalizeLayout } = load('src/utils/layoutGeometry.ts')
+  const old = clone(DEFAULT_LAYOUT)
+  old.widgets = old.widgets.filter(w => w.id !== 'flash')
+  old.widgets.find(w => w.id === 'watchlist').y = 45
+  const layout = normalizeLayout(old)
+  const flash = layout.widgets.find(w => w.id === 'flash')
+  assert.equal(flash.y, 55)
+  flash.y = 60
+  assert.equal(normalizeLayout(layout).widgets.find(w => w.id === 'flash').y, 60)
+})
+
+test('快讯按发布时间倒序去重，拒绝空响应及异常链接', () => {
+  const { parseFlash } = load('src/api/flash.ts')
+  const first = { code: '202612243963184855', showTime: '2026-12-24 10:26:00', summary: '快讯' }
+  const next = { ...first, code: '202612243963184856', showTime: '2026-12-24 10:27:00' }
+  assert.deepEqual(parseFlash([first, next, first, null, { ...first, code: '../' }]), [next, first])
+  assert.throws(() => parseFlash([]))
+  assert.throws(() => parseFlash(null))
+})
+
+test('天气过期后仍能恢复手选城市和上次天气', async () => {
+  const previous = global.chrome
+  const { readSavedWeather, WEATHER_TTL } = load('src/api/weather.ts')
+  const location = { name: '北京', latitude: 39.9, longitude: 116.4 }
+  const weather = { temperature: 5 }
+  const timestamp = Date.now() - WEATHER_TTL - 1
+  global.chrome = { storage: { local: { get: async () => ({ weatherLocation: { data: { location, weather }, timestamp } }) } } }
+  try {
+    assert.deepEqual(await readSavedWeather(), { location, weather, timestamp })
+  } finally { global.chrome = previous }
+})
+
+test('天气搜索区分无匹配和服务异常', async t => {
+  const { searchLocation } = load('src/api/weather.ts')
+  const request = t.mock.method(global, 'fetch', async () => ({ ok: true, json: async () => ({}) }))
+  assert.deepEqual(await searchLocation('未知城市'), [])
+  request.mock.mockImplementation(async () => ({ ok: false, status: 503 }))
+  await assert.rejects(searchLocation('北京'), /503/)
+})

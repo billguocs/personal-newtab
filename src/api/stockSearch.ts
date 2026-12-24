@@ -11,10 +11,21 @@ interface Suggestion {
   MktNum: string
 }
 
+// 直接输入代码时也能添加，无需等待搜索接口返回。
+export function parseWatchlistCode(input: string): string | undefined {
+  const code = input.trim().toUpperCase()
+  if (/^(?:SH|SZ|BJ)\d{6}$/.test(code)) return code
+  if (/^[56]\d{5}$/.test(code)) return 'SH' + code
+  if (/^(?:[023]\d{5}|1[568]\d{4})$/.test(code)) return 'SZ' + code
+  if (/^[489]\d{5}$/.test(code)) return 'BJ' + code
+  if (/^(HK)?\d{1,5}$/.test(code)) return code.replace(/^HK/, '').padStart(5, '0')
+  if (/^[A-Z]{1,6}(?:[.-][A-Z])?$/.test(code)) return code
+}
+
 function toSymbol(item: Suggestion): string | undefined {
   const code = item.Code
   if (item.SecurityTypeName === '京A' && /^\d{6}$/.test(code)) return 'BJ' + code
-  if (item.Classify === 'AStock' && /^\d{6}$/.test(code)) {
+  if ((item.Classify === 'AStock' || item.Classify === 'Fund') && /^[01]$/.test(item.MktNum) && /^\d{6}$/.test(code)) {
     return (item.MktNum === '1' ? 'SH' : 'SZ') + code
   }
   if (item.Classify === 'HK' && /^\d{5}$/.test(code)) return code

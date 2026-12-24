@@ -1,54 +1,60 @@
 import type { WeatherData, LocationData } from '@/types'
 
+export const WEATHER_TTL = 30 * 60 * 1000
+
+// 保留旧版存储结构，过期只影响天气新鲜度，不丢弃用户选择的城市。
+export async function readSavedWeather() {
+  const { weatherLocation } = await chrome.storage.local.get('weatherLocation')
+  const location: LocationData = weatherLocation?.data?.location
+  if (!Number.isFinite(location?.latitude) || !Number.isFinite(location?.longitude)) return
+  const weather: WeatherData | undefined = weatherLocation.data.weather
+  return { location, weather, timestamp: Number(weatherLocation.timestamp) || 0 }
+}
+
 // 使用 Open-Meteo API (免费，无需API Key)
 const GEO_API_URL = 'https://geocoding-api.open-meteo.com/v1/search'
 const WEATHER_API_URL = 'https://api.open-meteo.com/v1/forecast'
 
 export async function searchLocation(query: string): Promise<LocationData[]> {
-  try {
-    const response = await fetch(
-      `${GEO_API_URL}?name=${encodeURIComponent(query)}&count=5&language=zh&format=json`
-    )
-    
-    if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`)
-    }
-    
-    const data = await response.json()
-    
-    if (!data.results) {
-      return []
-    }
-    
-    return data.results.map((item: any) => ({
-      name: item.name,
-      region: item.admin1 || '',
-      country: item.country || '',
-      latitude: item.latitude,
-      longitude: item.longitude
-    }))
-  } catch (error) {
-    console.error('搜索位置失败:', error)
+  const response = await fetch(
+    `${GEO_API_URL}?name=${encodeURIComponent(query)}&count=5&language=zh&format=json`, { signal: AbortSignal.timeout(10000) }
+  )
+
+  if (!response.ok) {
+    throw new Error(`HTTP error! status: ${response.status}`)
+  }
+
+  const data = await response.json()
+
+  if (!data.results) {
     return []
   }
+
+  return data.results.map((item: any) => ({
+    name: item.name,
+    region: item.admin1 || '',
+    country: item.country || '',
+    latitude: item.latitude,
+    longitude: item.longitude
+  }))
 }
 
 export async function getWeatherByLocation(lat: number, lon: number): Promise<WeatherData | null> {
   try {
     const response = await fetch(
-      `${WEATHER_API_URL}?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4`
+      `${WEATHER_API_URL}?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4`, { signal: AbortSignal.timeout(10000) }
     )
-    
+
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`)
     }
-    
+
     const data = await response.json()
-    
-    if (!data.current) {
+
+    if (!Number.isFinite(data.current?.temperature_2m) || !Number.isFinite(data.current.weather_code)) {
       return null
     }
-    
+
     // 处理未来三天预报（跳过今天）
     const forecast = []
     if (data.daily && data.daily.time) {
@@ -61,7 +67,7 @@ export async function getWeatherByLocation(lat: number, lon: number): Promise<We
         })
       }
     }
-    
+
     return {
       temperature: Math.round(data.current.temperature_2m),
       humidity: data.current.relative_humidity_2m,
@@ -83,7 +89,7 @@ export async function getCurrentLocation(): Promise<LocationData | null> {
       resolve(null)
       return
     }
-    
+
     navigator.geolocation.getCurrentPosition(
       (position) => {
         resolve({
@@ -125,6 +131,6 @@ export function getWeatherInfo(code: number): { description: string; icon: strin
     96: { description: '雷雨冰雹', icon: '⛈️' },
     99: { description: '强雷暴', icon: '⛈️' }
   }
-  
+
   return weatherMap[code] || { description: '未知', icon: '❓' }
 }

@@ -11,7 +11,8 @@ export const DEFAULT_LAYOUT: LayoutConfig = {
     { id: 'zhihu', type: 'zhihu', title: '知乎热榜', x: 4, y: 12, w: 4, h: 8, visible: true },
     { id: 'v2ex', type: 'v2ex', title: 'V2EX热议', x: 8, y: 12, w: 4, h: 8, visible: true },
     { id: 'xueqiu', type: 'xueqiu', title: '雪球热榜', x: 0, y: 20, w: 6, h: 10, visible: true },
-    { id: 'watchlist', type: 'watchlist', title: '自选股', x: 6, y: 20, w: 6, h: 10, visible: true }
+    { id: 'watchlist', type: 'watchlist', title: '自选股', x: 6, y: 20, w: 6, h: 10, visible: true },
+    { id: 'flash', type: 'flash', title: '7×24 快讯', x: 0, y: 30, w: 12, h: 8, visible: true }
   ],
   gridCols: 12,
   gridRowHeight: 45,
